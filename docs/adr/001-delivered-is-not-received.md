@@ -61,8 +61,9 @@ message was not accepted**. So:
 than a number:
 
 ```
-between 5 and 26 of 26 recipients were not informed. Of the 21 in between, 18 will never
-produce a signal at all and 3 will resolve, but only after the deadline.
+between 7 and 28 of 28 recipients were not informed. 2 of them had no usable address, so
+nothing was sent. Of the 21 in between, 18 will never produce a signal at all and 3 are still
+being retried, so an answer may yet come.
 ```
 
 `FailureBounds` carries `floor`, `ceiling`, `silent` and `pending`. The count of people
@@ -75,7 +76,7 @@ can fix, and a gate that fires on every accepted message gets switched off insid
 
 **Good.** The report cannot be misread as a delivery guarantee. The gap between floor and
 ceiling is the honest measure of how much a bounce-based scheme does not know, and splitting
-it into `silent` and `pending` distinguishes "unknowable" from "merely late".
+it into `silent` and `pending` distinguishes "unknowable" from "not known yet".
 
 **Bad.** The ceiling is weak — on the shipped corpus it is the entire recipient list, because
 it is genuinely possible that every accepted message was discarded. A reader wanting one

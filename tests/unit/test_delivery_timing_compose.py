@@ -66,7 +66,9 @@ class TestTheCollapse:
 
     def test_the_same_outcome_produces_two_different_signals_depending_on_timing(self) -> None:
         """A refusal at RCPT TO and a DSN three days later are the same TrueState."""
-        assert emits_signal(TrueState.NEVER_ACCEPTED, discovered_at_handover=True) is Signal.REJECTED
+        assert (
+            emits_signal(TrueState.NEVER_ACCEPTED, discovered_at_handover=True) is Signal.REJECTED
+        )
         assert (
             emits_signal(TrueState.NEVER_ACCEPTED, discovered_at_handover=False) is Signal.BOUNCED
         )
@@ -120,9 +122,7 @@ class TestConsistentStates:
     def test_only_the_negative_signals_are_ever_decisive(self) -> None:
         """The inversion. You can learn that you failed; you cannot learn that you
         succeeded."""
-        decisive = {
-            s for s in Signal if len(consistent_states(s, True)) == 1
-        }
+        decisive = {s for s in Signal if len(consistent_states(s, True)) == 1}
         assert decisive == {Signal.REJECTED, Signal.BOUNCED}
         for signal in decisive:
             assert consistent_states(signal, True)[0] in FAILURE_STATES
@@ -213,7 +213,7 @@ class TestFailureBounds:
         )
         summary = bounds.summary()
         assert "never produce a signal" in summary
-        assert "only after the deadline" in summary
+        assert "still being retried" in summary
 
     def test_an_all_determined_campaign_says_the_number_is_exact_and_does_not_generalise(
         self,
@@ -427,7 +427,7 @@ class TestCampaign:
         assert campaign.bounds.silent > campaign.bounds.pending
 
     def test_informed_is_reported_as_a_ceiling_not_a_count(self, campaign: CampaignReport) -> None:
-        assert campaign.informed_ceiling == campaign.attempted - campaign.bounds.floor
+        assert campaign.informed_ceiling == campaign.bounds.recipients - campaign.bounds.floor
         assert campaign.informed_ceiling < campaign.attempted
 
     def test_hardly_any_outcome_is_knowable_by_the_deadline(self, campaign: CampaignReport) -> None:

@@ -18,6 +18,7 @@ the intent.
 
 from __future__ import annotations
 
+import html as html_escapes
 import re
 
 from jinja2 import Environment, StrictUndefined
@@ -26,7 +27,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 #: StrictUndefined so a template referencing a fact that does not exist fails loudly.
 #: The default silently renders an empty string, which for a recall notice means shipping a
 #: message with a blank hazard description and no error anywhere.
-_ENV = Environment(undefined=StrictUndefined, autoescape=True)
+_HTML = Environment(undefined=StrictUndefined, autoescape=True)
+#: Plain text has no escapes: with autoescape on, "Sleep & Play" was sent as "Sleep &amp; Play".
+_TEXT = Environment(undefined=StrictUndefined, autoescape=False)
 
 HTML_TEMPLATE = """\
 <html><body>
@@ -78,6 +81,11 @@ class Notice(BaseModel):
             raise ValueError("a recall notice field cannot be blank")
         return v
 
+    def covers(self, lot: str) -> bool:
+        """Is this lot named in the notice? A row without a lot cannot be checked."""
+        named = {part.strip().casefold() for part in re.split(r"[,;/]", self.lot)}
+        return not lot.strip() or lot.strip().casefold() in named
+
     @property
     def facts(self) -> dict[str, str]:
         return self.model_dump()
@@ -119,7 +127,7 @@ def strip_tags(html: str) -> str:
     bare tokens with nothing saying what they mean.
     """
     without_tags = re.sub(r"<[^>]+>", " ", html)
-    return re.sub(r"\s+", " ", without_tags).strip()
+    return re.sub(r"\s+", " ", html_escapes.unescape(without_tags)).strip()
 
 
 def render(notice: Notice, *, text_from_html: bool = False) -> Rendered:
@@ -130,14 +138,14 @@ def render(notice: Notice, *, text_from_html: bool = False) -> Rendered:
     check below looks for `label: value` adjacency rather than for the value alone.
     """
     facts = notice.facts
-    html = _ENV.from_string(HTML_TEMPLATE).render(**facts)
-    text = strip_tags(html) if text_from_html else _ENV.from_string(TEXT_TEMPLATE).render(**facts)
+    html = _HTML.from_string(HTML_TEMPLATE).render(**facts)
+    text = strip_tags(html) if text_from_html else _TEXT.from_string(TEXT_TEMPLATE).render(**facts)
 
     return Rendered(
         html=html,
         text=text,
-        missing_from_html=_missing(html, notice),
-        missing_from_text=_missing(text, notice),
+        missing_from_html=_missing(html, notice, is_html=True),
+        missing_from_text=_missing(text, notice, is_html=False),
     )
 
 
@@ -163,8 +171,11 @@ def _html_associates(body: str, label: str, value: str) -> bool:
             continue
         column = headers.index(label)
         for later in rows[index + 1 :]:
-            cells = [c.strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", later, flags=re.S)]
-            if column < len(cells) and cells[column] == value:
+            cells = [
+                html_escapes.unescape(c).strip()
+                for c in re.findall(r"<td[^>]*>(.*?)</td>", later, flags=re.S)
+            ]
+            if column < len(cells) and cells[column] == value.strip():
                 return True
     return False
 
@@ -182,17 +193,17 @@ def _text_associates(body: str, label: str, value: str) -> bool:
     return re.search(pattern, body) is not None
 
 
-def _missing(body: str, notice: Notice) -> tuple[str, ...]:
+def _missing(body: str, notice: Notice, *, is_html: bool) -> tuple[str, ...]:
     """Which facts are not recoverable from a rendered body.
 
     A value that appears with no indication of what it means does not count as present, and
     what counts as "with" differs by format -- column alignment in HTML, adjacency in text. The
     two are checked differently on purpose, rather than by one heuristic that suits neither.
     """
-    is_html = "<html" in body.lower()
+    words = strip_tags(body) if is_html else body
     missing = []
     for field, value in notice.facts.items():
-        if value not in body:
+        if (" ".join(value.split()) if is_html else value) not in words:
             missing.append(field)
             continue
         if field in _LABELLED:

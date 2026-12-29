@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from .addresses import (
@@ -68,7 +69,9 @@ def show_non_regularity(max_depth: int) -> None:
     for address, why in rejected_valid_addresses():
         strict.add_row(address, why)
     console.print(strict)
-    console.print("  [red]Each row is a customer who is never told the product is dangerous.[/red]\n")
+    console.print(
+        "  [red]Each row is a customer who is never told the product is dangerous.[/red]\n"
+    )
 
     loose = _table("not an address, accepted anyway", "what happens")
     for address, why in accepted_invalid_addresses():
@@ -182,7 +185,9 @@ def show_timing(budget: Budget) -> None:
 
     console.print(f"\n  {budget.summary()}\n")
 
-    spread = _table("deadline", "retry window / deadline", "actionable signal classes", "in trouble?")
+    spread = _table(
+        "deadline", "retry window / deadline", "actionable signal classes", "in trouble?"
+    )
     for deadline, ratio, actionable, inside in budget_table(give_up_hours=budget.give_up_hours):
         spread.add_row(
             f"{deadline:g}h",
@@ -224,7 +229,7 @@ def show_report(report: CampaignReport) -> None:
     bounds.add_row(
         "confirmed NOT informed",
         str(report.bounds.floor),
-        "a signal said so. This is a FLOOR, not a total",
+        "a signal said so, or no address to send to. A FLOOR, not a total",
     )
     bounds.add_row(
         "[red]never decidable[/red]",
@@ -232,9 +237,9 @@ def show_report(report: CampaignReport) -> None:
         "accepted, then silence. No signal is ever coming",
     )
     bounds.add_row(
-        "decidable, but late",
+        "still being retried",
         str(report.bounds.pending),
-        "a signal is coming, after the deadline",
+        "a failure report may come when the sender gives up",
     )
     bounds.add_row(
         "most that could have been informed",
@@ -260,9 +265,9 @@ def show_report(report: CampaignReport) -> None:
         rows = _table("supplied", "delivered to", "what happened")
         for row in interesting:
             rows.add_row(
-                row.raw,
-                row.parsed.mailbox or "[red]nothing[/red]",
-                "suppressed as a duplicate" if row.suppressed else row.parsed.detail[:96],
+                escape(row.raw),
+                escape(row.parsed.mailbox) if row.parsed.mailbox else "[red]nothing[/red]",
+                "suppressed as a duplicate" if row.suppressed else escape(row.parsed.detail),
             )
         console.print(rows)
 
@@ -272,7 +277,7 @@ def show_check(report: CampaignReport, failures: list[str], reported: list[str])
     if failures:
         console.print("[red]Fixable at source, so this fails:[/red]")
         for line in failures:
-            console.print(f"  [red]x[/red] {line}")
+            console.print(f"  [red]x[/red] {escape(line)}")
     else:
         console.print("[green]Nothing fixable at source.[/green]")
 
@@ -288,16 +293,18 @@ def show_check(report: CampaignReport, failures: list[str], reported: list[str])
 def show_explain(report: CampaignReport, raw: str) -> None:
     row = next((r for r in report.rows if r.raw == raw), None)
     if row is None:
-        console.print(f"[red]no row supplied as {raw!r}[/red]")
+        console.print(f"[red]no row supplied as {escape(repr(raw))}[/red]")
         return
 
-    console.print(f"[bold]{raw}[/bold]\n")
+    console.print(f"[bold]{escape(raw)}[/bold]\n")
     table = _table("", "")
-    table.add_row("parsed as", row.parsed.mailbox or "[red]nothing[/red]")
+    table.add_row(
+        "parsed as", escape(row.parsed.mailbox) if row.parsed.mailbox else "[red]nothing[/red]"
+    )
     table.add_row("fidelity", row.parsed.fidelity.value)
     table.add_row("parsers agreed", "no" if row.parsed.disagreement else "yes")
     if row.identity_key:
-        table.add_row("identity key", row.identity_key)
+        table.add_row("identity key", escape(row.identity_key))
     table.add_row("suppressed", "yes" if row.suppressed else "no")
     if row.attempt:
         table.add_row("signal", row.attempt.signal.value)
@@ -306,7 +313,7 @@ def show_explain(report: CampaignReport, raw: str) -> None:
     console.print(table)
     # Printed as prose rather than as a table cell, because Rich folds an over-long cell
     # mid-word and turns a sentence into something the reader has to reassemble.
-    console.print(f"\n  {row.parsed.detail}")
+    console.print(f"\n  {escape(row.parsed.detail)}")
 
     if row.verdict:
         console.print("\n[bold]What is known about this recipient[/bold]\n")

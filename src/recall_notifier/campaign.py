@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -36,21 +37,43 @@ from .models import (
 from .timing import Budget
 
 
+class RecipientListError(ValueError):
+    """The list cannot be used at all, so there is nothing to say about anyone on it."""
+
+
 def load_recipients(path: Path) -> list[Recipient]:
-    """Read a recipient list. Blank rows are skipped; nothing else is cleaned up.
+    """Read a recipient list. Wholly blank rows are skipped; nothing else is cleaned up.
+
+    A row that names someone but has no address is kept: that person will not be informed, and
+    leaving them out would hide it.
 
     Deliberately not sanitising the addresses on the way in: the whole point is to report
     what a real list contains, and quietly fixing it here would hide the input.
     """
     rows: list[Recipient] = []
-    with path.open(newline="", encoding="utf-8") as handle:
-        for row in csv.DictReader(handle):
-            raw = (row.get("address") or "").strip()
-            if not raw:
-                continue
-            rows.append(
-                Recipient(raw=raw, name=(row.get("name") or ""), lot=(row.get("lot") or ""))
-            )
+    if not path.is_file():
+        raise RecipientListError(f"no recipient list at {path}")
+    try:
+        # utf-8-sig: Excel puts a mark before the first column name, which hid that column.
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise RecipientListError(f"{path} is not UTF-8 text. Save it as CSV UTF-8") from exc
+
+    reader = csv.DictReader(io.StringIO(text, newline=""))
+    columns = {(name or "").strip().lower(): name for name in reader.fieldnames or []}
+    if "address" not in columns:
+        found = ", ".join(columns) or "none"
+        raise RecipientListError(f"{path} has no column named `address` (found: {found})")
+
+    for row in reader:
+        values = {key: (row.get(name) or "").strip() for key, name in columns.items()}
+        if not any(values.values()):
+            continue
+        name = values.get("name", "")
+        raw = values["address"] or f"(no address for {name or f'line {reader.line_num}'})"
+        rows.append(Recipient(raw=raw, name=name, lot=values.get("lot", "")))
+    if not rows:
+        raise RecipientListError(f"{path} names no recipients")
     return rows
 
 
@@ -144,6 +167,9 @@ class CampaignReport(BaseModel):
     rendered_agree: bool
     divergent_facts: tuple[str, ...]
     normalisation: str
+    #: Rows whose lot the notice does not mention: these people would be told about a product
+    #: they may not have, and not about the one they do.
+    other_lots: tuple[str, ...] = ()
 
     @property
     def undeliverable(self) -> tuple[RecipientReport, ...]:
@@ -172,7 +198,7 @@ class CampaignReport(BaseModel):
     def informed_ceiling(self) -> int:
         """The most optimistic honest reading: everyone whose outcome was not a determined
         failure. Named `ceiling` so nobody mistakes it for a count of people reached."""
-        return self.attempted - self.bounds.floor
+        return self.bounds.recipients - self.bounds.floor
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -185,6 +211,8 @@ class CampaignReport(BaseModel):
             "suppressed": [r.raw for r in self.suppressed],
             "identity_counts": self.spread.counts,
             "identity_per_domain": self.spread.per_domain,
+            "never_sent": self.bounds.never_sent,
+            "other_lots": list(self.other_lots),
             "failures_floor": self.bounds.floor,
             "failures_ceiling": self.bounds.ceiling,
             "never_decidable": self.bounds.silent,
@@ -276,10 +304,13 @@ def run_campaign(
         supplied=len(supplied),
         rows=tuple(rows),
         spread=identity_spread(deliverable),
-        bounds=failure_bounds(verdicts),
+        bounds=failure_bounds(
+            verdicts, never_sent=sum(1 for r in rows if not r.parsed.deliverable)
+        ),
         budget=Budget(deadline_hours=deadline_hours, give_up_hours=give_up_hours),
         rendered_agree=rendered.agree,
         divergent_facts=rendered.divergent_facts,
         normalisation=policy.value,
+        other_lots=tuple(f"{r.raw} ({r.lot})" for r in supplied if not notice.covers(r.lot)),
     )
     return report, rendered

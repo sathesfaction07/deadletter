@@ -149,6 +149,22 @@ def stdlib_readings(raw: str) -> tuple[str, list[str]]:
     return single, many
 
 
+def _why_undeliverable(candidate: str) -> str | None:
+    """What makes a string parseaddr accepted unusable, or None.
+
+    Only two checks, both certain. Anything doubtful is left alone, because refusing a good
+    address costs more than one bounce.
+    """
+    local, _, domain = candidate.rpartition("@")
+    if any(ch.isspace() for ch in domain) or (
+        any(ch.isspace() for ch in local) and not (local.startswith('"') and local.endswith('"'))
+    ):
+        return "it has a space outside quotes"
+    if domain and not is_address_literal(domain) and "" in domain.removesuffix(".").split("."):
+        return "its domain has an empty part"
+    return None
+
+
 def parse_address(raw: str) -> ParsedAddress:
     """Turn one string into at most one mailbox, and record how the parsers behaved.
 
@@ -174,10 +190,25 @@ def parse_address(raw: str) -> ParsedAddress:
 
     # A recipient list row names ONE person. More than one mailbox out of one row means the
     # parser found a separator the author did not intend as one.
-    if len(many) > 1:
+    real = [address for address in many if "@" in address]
+    if len(real) > 1:
+        # Two real addresses in one row. Picking one would leave the other person untold.
         return ParsedAddress(
             raw=raw,
-            mailbox=many[-1],
+            mailbox=None,
+            fidelity=Fidelity.DROPPED,
+            detail=(
+                f"this ONE row names {len(real)} addresses, {real!r}. Sending to one of them "
+                f"would leave the other out without a word, so nothing is sent: give each "
+                f"person a row"
+            ),
+            disagreement=True,
+            claimed_count=0,
+        )
+    if len(many) > 1 and real:
+        return ParsedAddress(
+            raw=raw,
+            mailbox=real[0],
             fidelity=Fidelity.INVENTED,
             detail=(
                 f"getaddresses split this ONE row into {len(many)} recipients {many!r}; "
@@ -206,6 +237,20 @@ def parse_address(raw: str) -> ParsedAddress:
                     f"than malformed -- an RFC 5321 4.1.3 address literal, say -- that is a "
                     f"real customer dropped in silence"
                 )
+            ),
+            disagreement=disagreement,
+            claimed_count=0,
+        )
+
+    broken = _why_undeliverable(candidate)
+    if broken:
+        return ParsedAddress(
+            raw=raw,
+            mailbox=None,
+            fidelity=Fidelity.DROPPED,
+            detail=(
+                f"parseaddr handed back {candidate!r} as a mailbox, but {broken}, so no "
+                f"server can take it"
             ),
             disagreement=disagreement,
             claimed_count=0,

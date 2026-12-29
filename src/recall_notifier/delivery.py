@@ -111,19 +111,18 @@ def verdict(attempt: Attempt, deadline_hours: float, give_up_hours: float) -> Ve
         detail = "5xx at handover: the only unambiguous answer SMTP ever gives, and it is a NO"
     elif attempt.signal is Signal.BOUNCED:
         known = attempt.elapsed_hours <= deadline_hours
-        detail = (
-            f"a DSN arrived at {attempt.elapsed_hours:g}h, "
-            + (
-                "inside the deadline"
-                if known
-                else f"which is AFTER the {deadline_hours:g}h deadline -- known too late to act on"
-            )
+        detail = f"a DSN arrived at {attempt.elapsed_hours:g}h, " + (
+            "inside the deadline"
+            if known
+            else f"which is AFTER the {deadline_hours:g}h deadline -- known too late to act on"
         )
     elif attempt.signal is Signal.DEFERRED:
         known = False
+        when = "after" if give_up_hours > deadline_hours else "inside"
         detail = (
             f"still being retried; nothing is decided until the {give_up_hours:g}h give-up "
-            f"window closes, which is after the {deadline_hours:g}h deadline"
+            f"window closes, which is {when} the {deadline_hours:g}h deadline. If no failure "
+            f"report has come by then, it is as undecided as silence"
         )
     else:
         known = False
@@ -157,10 +156,13 @@ class FailureBounds(BaseModel):
     floor: int
     ceiling: int
     determined: int
+    #: Counted in all of the above, and in `floor`: rows with no usable address, so no
+    #: message was ever sent. An earlier version left these people out of the report's range.
+    never_sent: int = 0
     ambiguous: int
     #: Ambiguous AND no signal will ever arrive. This part of the gap is permanent.
     silent: int
-    #: Ambiguous but a signal is still coming -- it will just arrive after the deadline.
+    #: Ambiguous and still being retried, so a failure report may yet come.
     #: Kept separate because an earlier version of `summary` called the whole gap permanent,
     #: which overstated the case for the deferred ones.
     pending: int
@@ -176,33 +178,45 @@ class FailureBounds(BaseModel):
 
     def summary(self) -> str:
         if self.observable:
+            if not self.recipients:
+                return "there are no recipients, so there is nothing to report"
             return (
                 f"every one of {self.recipients} recipients produced a determining signal, so "
                 f"{self.floor} failures is exact. That does not generalise -- it means this run "
                 f"happened to contain no silent outcomes."
             )
+        unsent = (
+            f"{self.never_sent} of them had no usable address, so nothing was sent. "
+            if self.never_sent
+            else ""
+        )
         parts = []
         if self.silent:
             parts.append(f"{self.silent} will never produce a signal at all")
         if self.pending:
-            parts.append(f"{self.pending} will resolve, but only after the deadline")
+            parts.append(f"{self.pending} are still being retried, so an answer may yet come")
         return (
             f"between {self.floor} and {self.ceiling} of {self.recipients} recipients were not "
-            f"informed. Of the {self.gap} in between, {' and '.join(parts)}."
+            f"informed. {unsent}Of the {self.gap} in between, {' and '.join(parts)}."
         )
 
 
-def failure_bounds(verdicts: list[Verdict]) -> FailureBounds:
-    """Turn per-recipient verdicts into the range the sender can honestly claim."""
+def failure_bounds(verdicts: list[Verdict], never_sent: int = 0) -> FailureBounds:
+    """Turn per-recipient verdicts into the range the sender can honestly claim.
+
+    `never_sent` is how many rows had no usable address. Those people were not informed, and
+    that much is certain.
+    """
     determined_failures = sum(
         1 for v in verdicts if v.determined and v.consistent_states[0] in FAILURE_STATES
     )
     unsettled = [v for v in verdicts if v.ambiguous_about_failure]
     return FailureBounds(
-        recipients=len(verdicts),
-        floor=determined_failures,
-        ceiling=determined_failures + len(unsettled),
-        determined=sum(1 for v in verdicts if v.determined),
+        recipients=len(verdicts) + never_sent,
+        floor=determined_failures + never_sent,
+        ceiling=determined_failures + never_sent + len(unsettled),
+        determined=sum(1 for v in verdicts if v.determined) + never_sent,
+        never_sent=never_sent,
         ambiguous=len(unsettled),
         silent=sum(1 for v in unsettled if v.decidability is Decidability.NEVER),
         pending=sum(1 for v in unsettled if v.decidability is not Decidability.NEVER),

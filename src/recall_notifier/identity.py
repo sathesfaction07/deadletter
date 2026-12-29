@@ -156,9 +156,7 @@ def collisions(addresses: Iterable[str], policy: Normalisation) -> list[Collisio
             if other is not policy and len({normalise(m, other) for m in members}) > 1
         )
         found.append(
-            Collision(
-                key=key, policy=policy.value, members=tuple(members), separated_by=separated
-            )
+            Collision(key=key, policy=policy.value, members=tuple(members), separated_by=separated)
         )
     return found
 

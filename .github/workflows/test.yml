@@ -224,7 +224,7 @@ jobs:
           assert bounds.silent == 1 and bounds.pending == 1
           assert bounds.silent + bounds.pending == bounds.gap
           assert "never produce a signal" in bounds.summary()
-          assert "only after the deadline" in bounds.summary()
+          assert "still being retried" in bounds.summary()
           print("silence stays 4-way ambiguous for ever; only a NO is ever unambiguous")
           PY
 
@@ -308,8 +308,8 @@ jobs:
           payload = json.load(open("/tmp/out/report.json"))
           assert payload["supplied"] == 29
           assert payload["attempted"] == 26
-          assert payload["failures_floor"] == 5
-          assert payload["failures_ceiling"] == 26
+          assert payload["failures_floor"] == 7
+          assert payload["failures_ceiling"] == 28
           assert payload["never_decidable"] == 18
           assert payload["decidable_late"] == 3
           assert payload["never_decidable"] + payload["decidable_late"] == (
@@ -325,7 +325,7 @@ jobs:
           assert counts["folded"] < counts["rfc5321"], "the policy choice must matter here"
           assert len(set(counts.values())) > 1
           print(f"between {payload['failures_floor']} and {payload['failures_ceiling']} of "
-                f"{payload['attempted']} were not informed; {payload['never_decidable']} never knowable")
+                f"{payload['attempted'] + payload['never_sent']} were not informed; {payload['never_decidable']} never knowable")
           PY
 
       - name: check gates on what is fixable, not on the world

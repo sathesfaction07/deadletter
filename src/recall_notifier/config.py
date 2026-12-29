@@ -20,6 +20,10 @@ class Settings(BaseSettings):
 
     recipients: Path = Path("data/recipients.csv")
 
+    #: A JSON file with your own notice: product, hazard, lot, sold_between, remedy,
+    #: reference. Without it, the invented example notice is used.
+    notice: Path | None = None
+
     #: How long the recall programme has to notify. Hours, because that is the unit these
     #: deadlines come in, and the gap against the retry window is the point.
     deadline_hours: float = Field(default=24.0, gt=0)

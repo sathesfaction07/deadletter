@@ -198,9 +198,7 @@ class TestCompose:
         assert "disagree on 2 fact(s)" in output
         assert "lot" in output
 
-    def test_the_shortcut_output_is_shown_so_the_damage_is_visible(
-        self, runner: CliRunner
-    ) -> None:
+    def test_the_shortcut_output_is_shown_so_the_damage_is_visible(self, runner: CliRunner) -> None:
         output = runner.invoke(cli, ["compose", "--text-from-html"]).output
         assert "the text part this produced" in output
 
@@ -215,7 +213,7 @@ class TestReport:
 
     def test_it_labels_the_failure_count_as_a_floor(self, runner: CliRunner) -> None:
         output = runner.invoke(cli, ["report"]).output
-        assert "This is a FLOOR, not a total" in output
+        assert "A FLOOR, not a total" in output
 
     def test_it_labels_the_informed_count_as_a_ceiling(self, runner: CliRunner) -> None:
         output = runner.invoke(cli, ["report"]).output
@@ -235,8 +233,8 @@ class TestReport:
         payload = json.loads((tmp_path / "report.json").read_text())
         assert payload["supplied"] == 29
         assert payload["attempted"] == 26
-        assert payload["failures_floor"] == 5
-        assert payload["failures_ceiling"] == 26
+        assert payload["failures_floor"] == 7
+        assert payload["failures_ceiling"] == 28
         assert payload["never_decidable"] == 18
         assert payload["decidable_late"] == 3
         assert payload["lag_ratio"] == 4.0
@@ -285,7 +283,8 @@ class TestCheck:
         that, and a gate firing on it would be switched off."""
         path = tmp_path / "clean.csv"
         path.write_text(
-            "address,name,lot\na@example.com,A,L\nb@example.com,B,L\n", encoding="utf-8"
+            "address,name,lot\na@example.com,A,LOT-4471\nb@example.com,B,LOT-4472\n",
+            encoding="utf-8",
         )
         result = runner.invoke(cli, ["check"], env={"RN_RECIPIENTS": str(path)})
         assert result.exit_code == 0

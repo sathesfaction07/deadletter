@@ -6,10 +6,11 @@ import json
 from pathlib import Path
 
 import click
+from pydantic import ValidationError
 
 from . import render
 from .addresses import SHIPPED_REGEXES
-from .campaign import CampaignReport, load_recipients, run_campaign
+from .campaign import CampaignReport, RecipientListError, load_recipients, run_campaign
 from .compose import Notice
 from .config import Settings
 from .delivery import AMBIGUITY_FLOOR
@@ -21,18 +22,43 @@ from .timing import Budget
 NOTICE = Notice(
     product="Toddler Sleep Sack, model TS-200",
     hazard="The zipper pull can detach and become a choking hazard for children under three.",
-    lot="LOT-4471",
+    lot="LOT-4471, LOT-4472",
     sold_between="March 2025 and August 2026",
     remedy="Stop using it immediately and return it to any store for a full refund.",
     reference="RC-2026-0918",
 )
 
 
+def _plain(exc: ValidationError) -> str:
+    return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+
+
+def _settings() -> Settings:
+    try:
+        return Settings()
+    except ValidationError as exc:
+        raise click.UsageError(f"RN_ settings: {_plain(exc)}") from exc
+
+
+def _notice(settings: Settings) -> Notice:
+    if settings.notice is None:
+        return NOTICE
+    try:
+        return Notice.model_validate_json(settings.notice.read_text(encoding="utf-8-sig"))
+    except ValidationError as exc:
+        raise click.UsageError(f"{settings.notice}: {_plain(exc)}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise click.UsageError(f"cannot read the notice {settings.notice}: {exc}") from exc
+
+
 def _load(settings: Settings) -> tuple[CampaignReport, object]:
-    recipients = load_recipients(settings.recipients)
+    try:
+        recipients = load_recipients(settings.recipients)
+    except RecipientListError as exc:
+        raise click.UsageError(str(exc)) from exc
     return run_campaign(
         recipients,
-        NOTICE,
+        _notice(settings),
         deadline_hours=settings.deadline_hours,
         give_up_hours=settings.give_up_hours,
         policy=settings.normalisation,
@@ -42,13 +68,13 @@ def _load(settings: Settings) -> tuple[CampaignReport, object]:
 
 @click.group()
 def cli() -> None:
-    """Send recall notices, then report what a delivery report cannot tell you."""
+    """Work out what a delivery report on a recall notice can and cannot tell you."""
 
 
 @cli.command()
 def doctor() -> None:
     """Configuration, and which claims here rest on something weaker than a spec."""
-    settings = Settings()
+    settings = _settings()
     render.console.print("[bold]configuration[/bold]")
     for key, value in settings.model_dump().items():
         render.console.print(f"  RN_{key.upper():16} {value}")
@@ -59,12 +85,16 @@ def doctor() -> None:
         f" at {settings.recipients}"
     )
     render.console.print("  network            [green]none used, ever[/green]")
-    render.console.print("  SMTP client        [yellow]none -- outcomes come from a fixture[/yellow]")
+    render.console.print(
+        "  SMTP client        [yellow]none -- outcomes come from a fixture[/yellow]"
+    )
 
     render.console.print("\n[bold]claims grounded in a specification[/bold]")
     render.console.print("  - comments nest, so the address set is not regular   (RFC 5322 3.2.2)")
     render.console.print("  - the local part is case-SENSITIVE                   (RFC 5321 2.4)")
-    render.console.print("  - give-up time is at least 4-5 days                  (RFC 5321 4.5.4.1)")
+    render.console.print(
+        "  - give-up time is at least 4-5 days                  (RFC 5321 4.5.4.1)"
+    )
     render.console.print("  - an address literal is a legal domain               (RFC 5321 4.1.3)")
 
     render.console.print("\n[bold]claims resting on IMPLEMENTATION behaviour[/bold]")
@@ -98,7 +128,7 @@ def addresses(max_depth: int) -> None:
 @cli.command()
 def identity() -> None:
     """How many people a recipient list contains, under each policy."""
-    settings = Settings()
+    settings = _settings()
     report, _ = _load(settings)
     mailboxes = [r.parsed.mailbox for r in report.rows if r.parsed.deliverable]
     render.show_identity(
@@ -112,7 +142,7 @@ def identity() -> None:
 @click.option("--policy", type=click.Choice([p.value for p in Normalisation]), default=None)
 def merges(policy: str | None) -> None:
     """Which addresses one policy calls the same person, and which policies disagree."""
-    settings = Settings()
+    settings = _settings()
     chosen = Normalisation(policy) if policy else settings.normalisation
     report, _ = _load(settings)
     mailboxes = [r.parsed.mailbox for r in report.rows if r.parsed.deliverable]
@@ -128,7 +158,7 @@ def states() -> None:
 @cli.command()
 def timing() -> None:
     """When the answer arrives, against when the recall needed it."""
-    settings = Settings()
+    settings = _settings()
     render.show_timing(
         Budget(deadline_hours=settings.deadline_hours, give_up_hours=settings.give_up_hours)
     )
@@ -144,7 +174,7 @@ def compose(text_from_html: bool) -> None:
     """Render the notice and check that its two parts say the same thing."""
     from .compose import render as render_notice
 
-    rendered = render_notice(NOTICE, text_from_html=text_from_html)
+    rendered = render_notice(_notice(_settings()), text_from_html=text_from_html)
     render.show_compose(rendered)
     if text_from_html:
         render.console.print("[dim]the text part this produced:[/dim]")
@@ -155,7 +185,7 @@ def compose(text_from_html: bool) -> None:
 @click.option("-o", "--out", type=click.Path(path_type=Path), default=None, help="Write JSON here.")
 def report(out: Path | None) -> None:
     """Run the campaign and report only what is supportable."""
-    settings = Settings()
+    settings = _settings()
     campaign, _ = _load(settings)
     render.show_report(campaign)
 
@@ -172,7 +202,7 @@ def report(out: Path | None) -> None:
 @cli.command()
 def check() -> None:
     """Fail only on what someone can fix in the recipient list or the template."""
-    settings = Settings()
+    settings = _settings()
     campaign, rendered = _load(settings)
 
     failures: list[str] = []
@@ -186,6 +216,11 @@ def check() -> None:
             f"{len(campaign.invented)} row(s) produced more recipients than they named: "
             f"{', '.join(r.raw for r in campaign.invented)}"
         )
+    if campaign.other_lots:
+        failures.append(
+            f"{len(campaign.other_lots)} row(s) bought a lot this notice does not name: "
+            f"{', '.join(campaign.other_lots)}"
+        )
     if not campaign.rendered_agree:
         failures.append(
             f"the two parts of the message disagree on: {', '.join(campaign.divergent_facts)}"
@@ -194,7 +229,7 @@ def check() -> None:
     normalised = sum(1 for r in campaign.rows if r.parsed.fidelity is Fidelity.NORMALISED)
     reported = [
         f"never-decidable outcomes:   {campaign.bounds.silent}",
-        f"decidable but late:         {campaign.bounds.pending}",
+        f"still being retried:        {campaign.bounds.pending}",
         f"addresses silently rewritten: {normalised}",
         f"identity spread across policies: {campaign.spread.narrowest}-{campaign.spread.widest}",
         f"silence is consistent with {AMBIGUITY_FLOOR} outcomes, 2 of them failures",
@@ -208,7 +243,7 @@ def check() -> None:
 @click.argument("address")
 def explain(address: str) -> None:
     """Everything known about one supplied address, and everything not known."""
-    settings = Settings()
+    settings = _settings()
     campaign, _ = _load(settings)
     render.show_explain(campaign, address)
 

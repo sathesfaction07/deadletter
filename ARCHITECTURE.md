@@ -244,7 +244,7 @@ No model. The accuracy problem is RFC semantics and time arithmetic.
 │        `all([])` trap in other clothes.        input.                         │
 │                                                                              │
 │  The shortcut produces:                        Suppression happens on the     │
-│    ... Lot Sold between LOT-4471 ...           identity key, so WHICH rows    │
+│    ... Lot Sold between LOT-4471, ...          identity key, so WHICH rows    │
 │  Header cells now adjacent to each             are skipped depends on the     │
 │  OTHER, so LOT-4471 sits next to nothing       policy -- and `spread` records  │
 │  saying it is a lot number. THE VALUE          what the others would have     │
@@ -299,7 +299,8 @@ Five addresses, between one and five people, and nothing observable settles it.
       18 nothing, 4 bounced, 3 deferred, 1 rejected
 6.  per-recipient verdict: how many outcomes remain consistent, and when -- if ever --
       the answer arrives relative to the 24h deadline
-7.  bounds: floor 5, ceiling 26. Of the 21 between, 18 NEVER decidable, 3 merely late.
+7.  bounds: floor 7 (5 failures reported, 2 never sent), ceiling 28. Of the 21 between,
+      18 NEVER decidable, 3 still being retried.
 8.  2 OF 26 outcomes were knowable by the deadline. One was a rejection.
 9.  exit 1 -- not for the undecidability, but for the 2 unparseable rows and the 1
       invented recipient, all three of which a human can fix in the CSV
@@ -310,7 +311,7 @@ Five addresses, between one and five people, and nothing observable settles it.
 ## Testing
 
 ```bash
-pytest                                                    # 227 tests, ~2s
+pytest                                                    # 246 tests, ~2s
 pytest --cov=recall_notifier --cov-report=term-missing      # 99%
 ```
 
@@ -342,7 +343,7 @@ class Settings(BaseSettings):
     recipients: Path = Path("data/recipients.csv")
     deadline_hours: float = Field(default=24.0, gt=0)
     give_up_hours: float = Field(default=SPEC_MINIMUM_GIVE_UP_HOURS, gt=0)  # the LOW end
-    normalisation: Normalisation = Normalisation.RFC5321   # the spec, not the common choice
+    normalisation: Normalisation = Normalisation.RFC5321  # the spec, not the common choice
     text_from_html: bool = False
 ```
 

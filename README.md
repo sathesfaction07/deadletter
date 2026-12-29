@@ -2,9 +2,10 @@
 
 When a product is recalled, every buyer has to be told before a deadline. Sending the email is
 easy. Knowing who actually got it is not: a bounce report lists some of the failures, and four
-of the outcomes that matter produce no signal at all. Deadletter sends the notice, then
-reports recipient by recipient what the delivery data can and cannot tell you, including the
-addresses that should never have been sent to in the first place.
+of the outcomes that matter produce no signal at all. Deadletter takes a recipient list and a
+notice, and reports person by person what delivery data can and cannot tell you, including the
+addresses that should never have been sent to in the first place. **It does not send email**: the
+delivery outcomes are invented, so that every case can be shown.
 
 The difficult parts are RFC address grammar and timing, not machine learning.
 
@@ -22,11 +23,6 @@ project.
 
 Bounce tracking enumerates a **lower bound** on the failures. It cannot enumerate the failure
 set, and the part it misses arrives after the deadline it was meant to protect.
-
-A survey of the sibling projects also found the mechanisms genuinely absent from all of them — `smtplib`,
-MIME, SES, `EmailStr`, `email-validator`, RFC 5321/5322, DSN handling: **zero files each**.
-Dedup exists in five sibling projects, so that is named as a repeat; what is new is that **the
-identity function for an email address does not exist.**
 
 ---
 
@@ -165,21 +161,22 @@ text stripped from the HTML    agree=False  missing from text: ('lot', 'sold_bet
 The tag-stripping shortcut produces:
 
 ```
-... Lot Sold between LOT-4471 March 2025 and August 2026 What to do: ...
+... Lot Sold between LOT-4471, LOT-4472 March 2025 and August 2026 What to do: ...
 ```
 
 The header cells and the data cells are now adjacent to **each other**, so `LOT-4471` sits
 next to nothing saying it is a lot number. **The value survives; the fact does not** — which
-is why a value-presence check passes and says nothing. (Shoehorn's finding arriving
-through a different door. The difference: here both documents ship, and only one is read.)
+is why a value-presence check passes and says nothing. Both documents ship, and each
+person reads only one of them.
 
 ---
 
 ## What the Campaign Can Honestly Claim
 
 ```
-between 5 and 26 of 26 recipients were not informed. Of the 21 in between, 18 will never
-produce a signal at all and 3 will resolve, but only after the deadline.
+between 7 and 28 of 28 recipients were not informed. 2 of them had no usable address, so
+nothing was sent. Of the 21 in between, 18 will never produce a signal at all and 3 are still
+being retried, so an answer may yet come.
 
 2 of 26 outcomes were knowable by the 24h deadline.
 ```
@@ -209,8 +206,9 @@ deadletter explain "Sato, Kenji <k.sato@example.jp>"
 
 | Command | Exit |
 |:--|:--|
-| `check` | **1** on a row with no mailbox, a row that produced extra recipients, or a message whose two parts disagree |
+| `check` | **1** on a row with no mailbox, a row that produced extra recipients, a row whose lot the notice does not name, or a message whose two parts disagree |
 | `report` | **1** if the list carries either of the first two |
+| any command | **2** if a setting, the notice or the recipient list cannot be used |
 | everything else | 0 |
 
 `check` does **not** fail on undecidable delivery, normalisation ambiguity or a silently
@@ -222,7 +220,7 @@ fires on every accepted message gets switched off inside a week.
 ## Testing
 
 ```bash
-pytest                                                  # 227 tests, ~2s
+pytest                                                  # 246 tests, ~2s
 pytest --cov=recall_notifier --cov-report=term-missing   # 99%
 ```
 
@@ -260,6 +258,23 @@ is made of markup. Replaced with a structural column check. Then the text side a
 label and value were on the same **line**, which tag-stripping satisfies **vacuously** by
 collapsing the document onto one line. That is the `all([])` trap in different clothes. Now it
 requires adjacency.
+
+---
+
+## Found Later
+
+In December 2026 the code was read again and given lists of the kind people really have. All 227 tests had passed while these were wrong. Each now has a test that failed before:
+
+| What went wrong | Now |
+|:--|:--|
+| **`check` said PASS for a list it could not read.** A list saved by Excel, or with a column called `Email`, gave 0 recipients and exit code 0 | It says what is wrong and exits with 2 |
+| **People with no usable address were left out of the count** of those not informed | They are in it: 7 to 28 of 28, not 5 to 26 of 26 |
+| **A row with two addresses** went to the second person only. `john@example.com, Jr` went to `Jr` | Two addresses: nothing is sent and `check` fails. One: it goes to that one |
+| `a b@example.com` and `a@example..com` counted as good addresses | No mailbox |
+| **The plain-text notice had web codes in it**: "Sleep &amp;amp; Play" for "Sleep & Play", and the check called a correct notice wrong | Plain text is plain |
+| **Buyers of lot 4472 were sent a notice about lot 4471.** The lot in the list was read and never used | `check` fails on lots the notice does not name |
+| There was no way to use your own notice | `RN_NOTICE` |
+| "3 will resolve" claimed too much: a retry can end without any report | "an answer may yet come" |
 
 ---
 
@@ -313,6 +328,7 @@ verify against, and accept that for most recipients you will never know.
 
 ```bash
 RN_RECIPIENTS=data/recipients.csv
+RN_NOTICE=my-notice.json     # your own notice; without it, the invented example
 RN_DEADLINE_HOURS=24         # recalls are set in hours
 RN_GIVE_UP_HOURS=96          # the LOW end of RFC 5321 4.5.4.1's own range
 RN_NORMALISATION=rfc5321     # exact | rfc5321 | lowercase | folded
