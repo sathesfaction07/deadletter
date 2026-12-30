@@ -220,7 +220,7 @@ fires on every accepted message gets switched off inside a week.
 ## Testing
 
 ```bash
-pytest                                                  # 246 tests, ~2s
+pytest                                                  # 247 tests, ~2s
 pytest --cov=recall_notifier --cov-report=term-missing   # 99%
 ```
 

@@ -311,7 +311,7 @@ Five addresses, between one and five people, and nothing observable settles it.
 ## Testing
 
 ```bash
-pytest                                                    # 246 tests, ~2s
+pytest                                                    # 247 tests, ~2s
 pytest --cov=recall_notifier --cov-report=term-missing      # 99%
 ```
 
