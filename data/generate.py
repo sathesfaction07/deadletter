@@ -33,11 +33,12 @@ ROWS: list[tuple[str, str, str, str]] = [
     ("nadia.farouk@example.com", "Nadia Farouk", "LOT-4471", "case variant B"),
     ("NADIA.FAROUK@EXAMPLE.COM", "N Farouk", "LOT-4471", "case variant C, domain too"),
     # -- gmail dot and +tag folding: provider behaviour, no RFC sanction, invisible in the
-    #    string. All four of these reach one mailbox --
-    ("o.brien.sean@gmail.com", "Sean O'Brien", "LOT-4472", "gmail dots"),
-    ("obriensean@gmail.com", "Sean O'Brien", "LOT-4472", "gmail no dots, same mailbox"),
-    ("obriensean+recall@gmail.com", "S O'Brien", "LOT-4472", "gmail +tag, same mailbox"),
-    ("o.brien.sean+2026@gmail.com", "Sean OB", "LOT-4472", "gmail dots AND +tag"),
+    #    string. All four of these would reach one mailbox. Gmail allows no "_" in a name, so
+    #    none of them can belong to a real person --
+    ("o.brien.sean_madeup@gmail.com", "Sean O'Brien", "LOT-4472", "gmail dots"),
+    ("obriensean_madeup@gmail.com", "Sean O'Brien", "LOT-4472", "gmail no dots, same mailbox"),
+    ("obriensean_madeup+recall@gmail.com", "S O'Brien", "LOT-4472", "gmail +tag, same mailbox"),
+    ("o.brien.sean_madeup+2026@gmail.com", "Sean OB", "LOT-4472", "gmail dots AND +tag"),
     # -- a non-folding domain with the same shape, where those dots ARE significant --
     ("p.reyes@example.ph", "Paolo Reyes", "LOT-4471", "dots on a non-folding domain"),
     ("preyes@example.ph", "Priya Reyes", "LOT-4471", "different person, same folded key"),
@@ -64,7 +65,7 @@ ROWS: list[tuple[str, str, str, str]] = [
 #: stop exercising its case without something failing.
 PLANTED: dict[str, str] = {
     "Nadia.Farouk@example.com": "case variant",
-    "o.brien.sean@gmail.com": "gmail folding",
+    "o.brien.sean_madeup@gmail.com": "gmail folding",
     "quentin(work)@example.com": "comment depth 1",
     "rosa((home))@example.com": "comment depth 2",
     "Sato, Kenji <k.sato@example.jp>": "getaddresses invents a recipient",

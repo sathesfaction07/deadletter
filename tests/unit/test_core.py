@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -418,3 +421,11 @@ class TestVerdictProperties:
         """A judgement, stated: delivery is what a sender can be responsible for."""
         assert TrueState.IN_INBOX not in FAILURE_STATES
         assert TrueState.IN_SPAM in FAILURE_STATES
+
+
+def test_no_example_address_can_belong_to_a_real_person():
+    """Example domains are reserved. Gmail's folding needs its own domain, so those names hold an
+    underscore, which Gmail does not allow."""
+    text = (Path(__file__).resolve().parents[2] / "data" / "recipients.csv").read_text("utf-8")
+    names = re.findall(r"([\w.+-]+)@gmail\.com", text)
+    assert len(names) == 4 and all("_" in name for name in names)
