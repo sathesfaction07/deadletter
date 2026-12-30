@@ -341,7 +341,7 @@ jobs:
           # A clean list PASSES even though every outcome is undecidable, because nobody can
           # fix that and a gate firing on it would be switched off.
           mkdir -p /tmp/clean
-          printf 'address,name,lot\na@example.com,A,L\nb@example.com,B,L\n' > /tmp/clean/r.csv
+          printf 'address,name,lot\na@example.com,A,LOT-4471\nb@example.com,B,LOT-4472\n' > /tmp/clean/r.csv
           RN_RECIPIENTS=/tmp/clean/r.csv deadletter check
           RN_RECIPIENTS=/tmp/clean/r.csv deadletter check | grep -q 'Nothing fixable at source'
           RN_RECIPIENTS=/tmp/clean/r.csv deadletter check | grep -q 'never-decidable outcomes'
@@ -373,7 +373,7 @@ jobs:
           deadletter timing | grep -q 'post-mortem tool, not a recall tool'
           deadletter compose | grep -q 'both parts carry every fact'
           deadletter compose --text-from-html | grep -q 'disagree on 2 fact(s)'
-          deadletter report | grep -q 'This is a FLOOR, not a total'
+          deadletter report | grep -q 'a CEILING. Not a count of people reached'
           deadletter report | grep -q 'Not a count of people reached'
           deadletter explain 'quentin(work)@example.com' | grep -q 'SILENTLY removed it'
           deadletter explain 'dlindqvist@example.se' | grep -q 'known too late to act'
